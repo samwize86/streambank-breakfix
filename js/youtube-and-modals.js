@@ -1,6 +1,7 @@
 /* ============================================================================
-   STREAMBANK BREAKFIX — YOUTUBE LIVE CONTROL ROOM (REPLACES CLI),
-   OPENGEAR CARD FRAME WORKBENCH, ROSS DASHBOARD & SIGNAL SCOPE
+   STREAMBANK BREAKFIX — YOUTUBE LIVE CONTROL ROOM,
+   DUAL 2U OPENGEAR CARD FRAME WORKBENCH (LEVEL PROCS + ENCODERS),
+   ROSS DASHBOARD & SIGNAL SCOPE
    ============================================================================ */
 
 /* ----------------------------------------------------------------------------
@@ -30,10 +31,17 @@ function toggleYoutubeCc() {
 function reinitYoutubeRtmp() {
   const st = state.stream;
   const bm = findDevAny(state.racks, 'bm_box');
-  if (st.selectedChannel === 'always_on' && !bm.loopMode) {
-    playSfx('beep_err');
-    showToast('Set Rack 3 Blackmagic Box to Loop "1" mode BEFORE re-initializing the Always-On stream!', 'warn');
-    return;
+  if (st.selectedChannel === 'always_on') {
+    if (!bm.sdCardInserted) {
+      playSfx('beep_err');
+      showToast('Insert the Always-On QA SDXC Card into Rack 3 U42 Caster BEFORE re-initializing RTMP!', 'warn');
+      return;
+    }
+    if (!bm.loopMode) {
+      playSfx('beep_err');
+      showToast('Set Rack 3 U42 Always-On Caster to Loop "1" mode BEFORE re-initializing the Always-On stream!', 'warn');
+      return;
+    }
   }
   st.rtmpTimedOut = false;
   st.cidMismatch = false;
@@ -50,7 +58,7 @@ function toggleEncoderFailover() {
   const st = state.stream;
   st.activeEncoderSlot = st.activeEncoderSlot === 1 ? 3 : 1;
   playSfx('latch');
-  showToast(`RTMP ingest switched to Encoder Slot ${st.activeEncoderSlot} (${st.activeEncoderSlot === 1 ? 'COBALT-9992-ENC-1 Primary' : 'COBALT-9992-ENC-2 Backup'}).`, 'ok');
+  showToast(`RTMP ingest switched to 2U ENC Slot ${st.activeEncoderSlot} (${st.activeEncoderSlot === 1 ? 'COBALT-ENC SB 1–2 Primary' : 'COBALT-ENC SB 3–4 Backup'}).`, 'ok');
   checkTicketProgress();
   renderYoutubeModal();
   renderAll();
@@ -69,14 +77,21 @@ function renderYoutubeModal() {
   // Dynamic visual video stage inside the 16:9 YouTube player
   let screenContent = '';
   if (!yt.videoOk) {
+    const errHeadline = yt.noMedia
+      ? 'NO SD CARD MEDIA — INSERT SD CARD IN RACK 3'
+      : (yt.rtmpStatus === 'TIMEOUT'
+        ? 'RTMP STREAM TIMEOUT — RE-INIT REQUIRED'
+        : (yt.cidStatus === 'MISMATCH'
+          ? 'CID MISMATCH — STREAM REJECTED'
+          : 'NO VIDEO OR AUDIO FROM ENCODER'));
     screenContent = `
       <div class="absolute inset-0 bg-[#05070b] flex flex-col items-center justify-center p-4 text-center">
         <div class="w-9 h-9 rounded-full border-2 border-[#334155] border-t-[#ef4444] spin-loader mb-2.5"></div>
         <div class="text-xs font-mono font-extrabold text-[#f87171] tracking-wide">
-          ${yt.rtmpStatus === 'TIMEOUT' ? 'RTMP STREAM TIMEOUT — RE-INIT REQUIRED' : (yt.cidStatus === 'MISMATCH' ? 'CID MISMATCH — STREAM REJECTED' : 'NO VIDEO OR AUDIO FROM ENCODER')}
+          ${errHeadline}
         </div>
         <div class="text-[10.5px] text-[#94a3b8] mt-1 max-w-xs">
-          ${yt.issues[0] ? escapeHtml(yt.issues[0]) : 'Check Rack 2 Encoder Slot, RTMP uplink, or PDU power.'}
+          ${yt.issues[0] ? escapeHtml(yt.issues[0]) : 'Check Rack 1 Network Core, Rack 2 2U Encoders, or Rack 3 Caster.'}
         </div>
       </div>
     `;
@@ -85,10 +100,10 @@ function renderYoutubeModal() {
       <div class="absolute inset-0 yt-color-bars opacity-85"></div>
       <div class="absolute inset-0 bg-black/45 flex flex-col items-center justify-center p-3 text-center">
         <div class="px-3 py-1.5 rounded-lg bg-[#78350f]/95 border border-[#f59e0b] text-[#fef3c7] font-mono text-xs font-extrabold">
-          SMPTE TEST BARS — WRONG FEED!
+          WRONG FEED — DOWNFLOW PATCH OVERRIDE!
         </div>
         <div class="text-[10.5px] text-white font-semibold mt-1.5 drop-shadow">
-          Physical BNC patch cord on Rack 2 is overriding Ross Ultrix!
+          Physical BNC cord on Rack 2 Downflow Patch Bay (U41–40) is overriding Ross Ultrix!
         </div>
       </div>
     `;
@@ -100,17 +115,16 @@ function renderYoutubeModal() {
           ⏸ STREAM FROZEN — SINGLE PLAY ENDED
         </div>
         <div class="text-[10.5px] text-[#cbd5e1] mt-1">
-          Rack 3 Blackmagic Box missing Loop "1" icon!
+          Rack 3 U42 Always-On Caster missing Loop "1" icon!
         </div>
       </div>
     `;
   } else {
     const channelLabel = ch === 'always_on'
-      ? 'NASA ORBITAL QA FEED • LOOP "1" ACTIVE'
-      : (ch === 'audiocal' ? 'Q-SYS AUDIOCAL / ECHO DIAGNOSTIC BUS' : `AVS LIVE PROGRAM • ENCODER SLOT ${state.stream.activeEncoderSlot}`);
+      ? 'NASA ORBITAL QA FEED • 1U CASTER LOOP "1"'
+      : (ch === 'audiocal' ? 'Q-SYS AUDIOCAL / ECHO DIAGNOSTIC BUS' : `STREAMBANK LIVE • 2U ENC SLOT ${state.stream.activeEncoderSlot}`);
     screenContent = `
       <div class="absolute inset-0 ${ch === 'always_on' ? 'bg-gradient-to-br from-[#041024] via-[#0a2342] to-[#020617]' : (ch === 'audiocal' ? 'bg-gradient-to-br from-[#04201c] via-[#07332d] to-[#030d0c]' : 'bg-gradient-to-br from-[#0e172a] via-[#172554] to-[#090d16]')}">
-        <!-- Subtle live animated broadcast visual -->
         <div class="absolute inset-0 flex items-center justify-center ${yt.glitches ? 'yt-glitch-anim' : (ch === 'always_on' ? 'yt-orbit-anim' : '')}">
           ${ch === 'always_on' ? `
             <div class="w-24 h-24 rounded-full bg-gradient-to-tr from-[#1d4ed8] via-[#06b6d4] to-[#bbf7d0] opacity-75 shadow-[0_0_40px_rgba(56,189,248,0.45)]"></div>
@@ -148,13 +162,13 @@ function renderYoutubeModal() {
         </div>
       `);
 
-  // Closed Captions overlay inside player
+  // Closed Captions overlay inside player (nominal reference — AI Media excluded from training)
   let ccOverlay = '';
   if (state.stream.ccPreviewOn && yt.videoOk && ch === 'main') {
-    ccOverlay = yt.captionsOk
-      ? `<div class="absolute bottom-9 inset-x-3 flex justify-center pointer-events-none"><span class="px-2.5 py-0.5 rounded bg-black/85 text-white font-mono text-[10px] border border-white/15">[CC] Live CEA-708 captions synchronized upstream...</span></div>`
-      : `<div class="absolute bottom-9 inset-x-3 flex justify-center pointer-events-none"><span class="px-2.5 py-0.5 rounded bg-[#7f1d1d]/95 text-[#fecaca] font-mono text-[10px] font-bold border border-[#ef4444] led-fault">[CC] NO CAPTION STREAM — AI MEDIA UPSTREAM LOST!</span></div>`;
+    ccOverlay = `<div class="absolute bottom-9 inset-x-3 flex justify-center pointer-events-none"><span class="px-2.5 py-0.5 rounded bg-black/85 text-white font-mono text-[10px] border border-white/15">[CC] Captions nominal (AI Media excluded from training)</span></div>`;
   }
+
+  const rtmpNet = getR1RtmpUplinkStatus(state.racks);
 
   body.innerHTML = `
     <!-- Channel Selector Tabs -->
@@ -210,12 +224,12 @@ function renderYoutubeModal() {
         <div class="font-mono text-xs font-extrabold mt-0.5 ${!yt.audioOk ? 'text-[var(--error)]' : (yt.audioDelayMs > 0 ? 'text-[var(--warning)]' : 'text-[var(--success)]')}">${!yt.audioOk ? 'MISSING AUDIO' : (yt.audioDelayMs > 0 ? `+${yt.audioDelayMs} ms DELAY` : '0 ms (Locked)')}</div>
       </div>
       <div class="bg-[var(--background)] border border-[var(--border)] rounded-xl p-2">
-        <div class="text-[10px] text-[var(--muted-foreground)] font-semibold">Closed Captions (CEA-708)</div>
-        <div class="font-mono text-xs font-extrabold mt-0.5 ${yt.captionsOk ? 'text-[var(--success)]' : 'text-[var(--error)]'}">${yt.captionsOk ? 'CC UPSTREAM ACTIVE' : 'MISSING CAPTIONS'}</div>
+        <div class="text-[10px] text-[var(--muted-foreground)] font-semibold">Rack 1 Core Uplink</div>
+        <div class="font-mono text-xs font-extrabold mt-0.5 ${rtmpNet.up && !rtmpNet.fault ? 'text-[var(--success)]' : 'text-[var(--error)]'}">${rtmpNet.up && !rtmpNet.fault ? 'SW→RTR HEALTHY' : (rtmpNet.fault === 'packet_loss' ? '14.8% LOSS (R1)' : 'LINK DOWN (R1)')}</div>
       </div>
       <div class="bg-[var(--background)] border border-[var(--border)] rounded-xl p-2">
-        <div class="text-[10px] text-[var(--muted-foreground)] font-semibold">Active Encoder Source</div>
-        <div class="font-mono text-xs font-extrabold mt-0.5 text-[var(--primary)]">Slot ${state.stream.activeEncoderSlot} (${state.stream.activeEncoderSlot === 1 ? 'Primary' : 'Backup'})</div>
+        <div class="text-[10px] text-[var(--muted-foreground)] font-semibold">Active 2U ENC Source</div>
+        <div class="font-mono text-xs font-extrabold mt-0.5 text-[var(--primary)]">Slot ${state.stream.activeEncoderSlot} (${state.stream.activeEncoderSlot === 1 ? 'SB 1–2 Pri' : 'SB 3–4 Bkp'})</div>
       </div>
     </div>
 
@@ -225,7 +239,7 @@ function renderYoutubeModal() {
         Re-Init RTMP / Sync CID
       </button>
       <button onclick="toggleEncoderFailover()" class="py-2 px-2.5 rounded-xl text-xs font-bold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90">
-        Failover → Slot ${state.stream.activeEncoderSlot === 1 ? '3 (Backup)' : '1 (Primary)'}
+        Failover → Slot ${state.stream.activeEncoderSlot === 1 ? '3 (SB 3–4)' : '1 (SB 1–2)'}
       </button>
     </div>
 
@@ -258,11 +272,29 @@ function renderYoutubeModal() {
 }
 
 /* ----------------------------------------------------------------------------
-   2. OPENGEAR ENCODER / LEVEL PROC CARD FRAME WORKBENCH (HARD RESEATING SOP!)
+   2. DUAL 2U OPENGEAR CARD FRAME WORKBENCH (LEVEL PROCS U33-32 + ENCODERS U31-30)
    ---------------------------------------------------------------------------- */
 let cardDischargeTimers = {};
 
-function openCardFrameModal() {
+function getActiveCardFrameDev() {
+  const id = state.activeCardFrameId || 'enc_frame';
+  return findDevAny(state.racks, id) || findDevAny(state.racks, 'enc_frame');
+}
+
+function openCardFrameModal(frameId) {
+  if (frameId === 'lvl_frame' || frameId === 'enc_frame') {
+    state.activeCardFrameId = frameId;
+  } else {
+    const openDoorDev = getAnyOpenDoorFrame(state.racks);
+    if (openDoorDev) state.activeCardFrameId = openDoorDev.id;
+    else {
+      const lvl = findDevAny(state.racks, 'lvl_frame');
+      const enc = findDevAny(state.racks, 'enc_frame');
+      const lvlBad = lvl && lvl.status !== 'ok';
+      const encBad = enc && enc.status !== 'ok';
+      state.activeCardFrameId = (lvlBad && !encBad) ? 'lvl_frame' : 'enc_frame';
+    }
+  }
   state.flags.cardFrameInspected = true;
   openModal('modal-cardframe');
   renderCardFrameModal();
@@ -270,16 +302,22 @@ function openCardFrameModal() {
   renderAll();
 }
 
+function switchCardFrameTab(frameId) {
+  state.activeCardFrameId = frameId;
+  playSfx('click');
+  renderCardFrameModal();
+}
+
 function toggleCardFrameDoor() {
-  const ef = findDevAny(state.racks, 'enc_frame');
+  const ef = getActiveCardFrameDev();
   if (!ef) return;
   ef.doorOpen = !ef.doorOpen;
   if (ef.doorOpen) {
     playSfx('alarm');
-    showToast('Frame door OPEN — rear rack wall perimeter/thermal alarm active! Close immediately after reseating.', 'warn');
+    showToast(`${ef.hostname} door OPEN — rear rack wall perimeter/thermal alarm active! Close immediately after reseating.`, 'warn');
   } else {
     playSfx('latch');
-    showToast('Front protective frame door CLOSED — rear rack wall perimeter alarm silenced.', 'ok');
+    showToast(`${ef.hostname} protective front door CLOSED — rear rack wall perimeter alarm silenced.`, 'ok');
   }
   updateFrameDerivedStatus();
   checkTicketProgress();
@@ -288,12 +326,14 @@ function toggleCardFrameDoor() {
 }
 
 function pullOpenGearCard(slotNum) {
-  const ef = findDevAny(state.racks, 'enc_frame');
+  const ef = getActiveCardFrameDev();
+  if (!ef) return;
+  const frameId = ef.id;
   const card = ef.cards.find(c => c.slot === slotNum);
   if (!card || !card.populated) return;
   if (!ef.doorOpen) {
     playSfx('beep_err');
-    showToast('Open the front protective frame door first!', 'warn');
+    showToast(`Open the front protective door on ${ef.hostname} first!`, 'warn');
     return;
   }
   checkEsdOrWarn('esdReseat');
@@ -301,31 +341,33 @@ function pullOpenGearCard(slotNum) {
   card.dischargeReady = false;
   card.dischargeSec = 3; // Fast interactive 3s sim representing 20-30s backplane discharge SOP
   playSfx('latch');
-  showToast(`Pulled release lever on Slot ${slotNum} (${card.name}). Wait 20–30s SOP capacitor discharge...`, 'info');
+  showToast(`Pulled release lever on ${ef.hostname} Slot ${slotNum} (${card.name}). Wait 20–30s SOP capacitor discharge...`, 'info');
   renderCardFrameModal();
   renderAll();
 
-  if (cardDischargeTimers[slotNum]) clearInterval(cardDischargeTimers[slotNum]);
-  cardDischargeTimers[slotNum] = setInterval(() => {
-    const curFrame = findDevAny(state.racks, 'enc_frame');
+  const timerKey = `${frameId}:${slotNum}`;
+  if (cardDischargeTimers[timerKey]) clearInterval(cardDischargeTimers[timerKey]);
+  cardDischargeTimers[timerKey] = setInterval(() => {
+    const curFrame = findDevAny(state.racks, frameId);
     const curCard = curFrame ? curFrame.cards.find(c => c.slot === slotNum) : null;
     if (!curCard || !curCard.extracted) {
-      clearInterval(cardDischargeTimers[slotNum]);
+      clearInterval(cardDischargeTimers[timerKey]);
       return;
     }
     curCard.dischargeSec = Math.max(0, (curCard.dischargeSec || 0) - 1);
     if (curCard.dischargeSec === 0) {
       curCard.dischargeReady = true;
-      clearInterval(cardDischargeTimers[slotNum]);
+      clearInterval(cardDischargeTimers[timerKey]);
       playSfx('beep_ok');
-      showToast(`Slot ${slotNum} discharge complete (20–30s SOP elapsed)! Align rails & tap Re-Seat.`, 'ok');
+      showToast(`${curFrame.hostname} Slot ${slotNum} discharge complete (20–30s SOP elapsed)! Align rails & tap Re-Seat.`, 'ok');
     }
     renderCardFrameModal();
   }, 950);
 }
 
 function reseatOpenGearCard(slotNum) {
-  const ef = findDevAny(state.racks, 'enc_frame');
+  const ef = getActiveCardFrameDev();
+  if (!ef) return;
   const card = ef.cards.find(c => c.slot === slotNum);
   if (!card || !card.extracted) return;
   if (!card.dischargeReady) {
@@ -337,11 +379,11 @@ function reseatOpenGearCard(slotNum) {
   card.dischargeReady = false;
   card.status = 'ok';
   card.iapReady = true;
-  card.ccUpstream = findDevAny(state.racks, 'aimedia_cc').ccUpstream;
+  card.ccUpstream = true;
   card.twinYellow = true;
   card.fault = null;
   playSfx('beep_ok');
-  showToast(`Slot ${slotNum} (${card.name}) seated & latched! Green LEDs, "IAP ready" & twin yellow LEDs restored. Close door now!`, 'ok');
+  showToast(`${ef.hostname} Slot ${slotNum} (${card.name}) seated & latched! Green LEDs, "IAP ready" & twin yellow LEDs restored. Close door now!`, 'ok');
   updateFrameDerivedStatus();
   checkTicketProgress();
   renderCardFrameModal();
@@ -349,17 +391,18 @@ function reseatOpenGearCard(slotNum) {
 }
 
 function clearBlockedAirflowSlot(slotNum) {
-  const ef = findDevAny(state.racks, 'enc_frame');
+  const ef = getActiveCardFrameDev();
+  if (!ef) return;
   const slot = ef.cards.find(c => c.slot === slotNum);
   if (!slot || !slot.blocked) return;
   if (!ef.doorOpen) {
     playSfx('beep_err');
-    showToast('Open the front protective frame door first!', 'warn');
+    showToast(`Open the front protective door on ${ef.hostname} first!`, 'warn');
     return;
   }
   slot.blocked = false;
   playSfx('latch');
-  showToast(`Cleared improper blockage from open cooling Slot ${slotNum}! Odd-slot airflow (1/3/5/7) restored.`, 'ok');
+  showToast(`Cleared improper blockage from open cooling Slot ${slotNum} in ${ef.hostname}! Odd-slot airflow (1/3/5/7) restored.`, 'ok');
   updateFrameDerivedStatus();
   checkTicketProgress();
   renderCardFrameModal();
@@ -368,19 +411,43 @@ function clearBlockedAirflowSlot(slotNum) {
 
 function renderCardFrameModal() {
   const body = document.getElementById('cf-body');
-  const ef = findDevAny(state.racks, 'enc_frame');
+  const titleEl = document.getElementById('cf-title');
+  const lvl = findDevAny(state.racks, 'lvl_frame');
+  const enc = findDevAny(state.racks, 'enc_frame');
+  const ef = getActiveCardFrameDev();
   if (!body || !ef) return;
 
+  if (titleEl) {
+    titleEl.textContent = ef.id === 'lvl_frame'
+      ? 'OPENGEAR-LVL-01 • 2U StreamBank 1–8 Level Procs'
+      : 'OPENGEAR-ENC-01 • 2U StreamBank 1–8 Encoder Cards';
+  }
+
+  const lvlAlert = lvl && (lvl.status !== 'ok' || lvl.doorOpen);
+  const encAlert = enc && (enc.status !== 'ok' || enc.doorOpen);
+
   body.innerHTML = `
+    <!-- 2U Frame Switcher (Level Processors U33-32 vs Encoder Cards U31-30) -->
+    <div class="grid grid-cols-2 gap-1 bg-[var(--background)] p-1 rounded-xl border border-[var(--border)]">
+      <button onclick="switchCardFrameTab('lvl_frame')" class="py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors ${ef.id === 'lvl_frame' ? 'bg-[#7e22ce] text-white' : 'text-[var(--muted-foreground)]'}">
+        <span class="w-2 h-2 rounded-full ${lvlAlert ? 'bg-[#ef4444] led-fault' : 'bg-[#22c55e]'}"></span>
+        <span>2U Level Procs (U33–32)</span>
+      </button>
+      <button onclick="switchCardFrameTab('enc_frame')" class="py-1.5 px-2 rounded-lg text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors ${ef.id === 'enc_frame' ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)]'}">
+        <span class="w-2 h-2 rounded-full ${encAlert ? 'bg-[#ef4444] led-fault' : 'bg-[#22c55e]'}"></span>
+        <span>2U Encoders (U31–30)</span>
+      </button>
+    </div>
+
     <!-- Protective Door & ESD Control Strip -->
     <div class="rounded-xl p-2.5 border ${ef.doorOpen ? 'bg-[#7f1d1d]/30 border-[#ef4444]' : 'bg-[var(--background)] border-[var(--border)]'} space-y-2">
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="text-xs font-extrabold ${ef.doorOpen ? 'text-[#f87171]' : 'text-[var(--success)]'}">
-            ${ef.doorOpen ? '🚨 FRONT DOOR OPEN — REAR WALL ALARM ACTIVE!' : '🔒 Protective Frame Door CLOSED (Nominal)'}
+            ${ef.doorOpen ? `🚨 ${ef.hostname} DOOR OPEN — REAR WALL ALARM ACTIVE!` : `🔒 ${ef.hostname} Protective Door CLOSED (Nominal)`}
           </div>
           <div class="text-[11px] text-[var(--muted-foreground)] mt-0.5">
-            ${ef.doorOpen ? 'Close immediately after reseating cards to silence perimeter sensor.' : 'Open door only when pulling or reseating a faulted card.'}
+            ${ef.doorOpen ? 'Close immediately after reseating cards to silence perimeter sensor.' : 'Open door only when pulling or reseating a faulted StreamBank 1–8 card.'}
           </div>
         </div>
       </div>
@@ -394,7 +461,7 @@ function renderCardFrameModal() {
       </div>
     </div>
 
-    <!-- 8-Slot openGear Card Chassis (Odd Slots 1/3/5/7 Active, Even Slots Open Airflow) -->
+    <!-- 8-Slot openGear Card Chassis (Odd Slots 1/3/5/7 Active for StreamBank 1-8, Even Slots Open Airflow) -->
     <div class="space-y-2">
       ${ef.cards.map(c => {
         if (!c.populated) {
@@ -405,7 +472,7 @@ function renderCardFrameModal() {
                   SLOT ${c.slot} • ${c.blocked ? 'BLOCKED! (AIRFLOW VIOLATION)' : 'OPEN AIRFLOW SLOT'}
                 </div>
                 <div class="text-[10.5px] text-[var(--muted-foreground)]">
-                  ${c.blocked ? 'Even slots (2, 4, 6, 8) MUST remain open for encoder cooling!' : 'Deliberately left open between active cards for cooling.'}
+                  ${c.blocked ? 'Even slots (2, 4, 6, 8) MUST remain open for cooling!' : 'Deliberately left open between active cards for cooling.'}
                 </div>
               </div>
               ${c.blocked ? `<button onclick="clearBlockedAirflowSlot(${c.slot})" class="px-2.5 py-1.5 rounded-lg bg-[#f59e0b] text-[#0f172a] text-[11px] font-extrabold shrink-0">Remove</button>` : `<span class="text-[10px] font-mono text-[var(--success)] shrink-0">AIRFLOW OK</span>`}
@@ -450,7 +517,7 @@ function renderCardFrameModal() {
                 <span class="w-2.5 h-2.5 rounded-full ${c.twinYellow && ef.poweredOn && !c.extracted ? 'bg-[#facc15]' : 'bg-[#334155]'}"></span>
               </span>
             </div>
-            ${c.fault ? `<div class="mt-1.5 text-[10.5px] font-mono text-[#fca5a5]">Fault: ${c.fault === 'audio_delay' ? 'Audio sync buffer locked (+640ms delay)' : (c.fault === 'jitter' ? 'Thermal scaler lockup (frame drops)' : 'Application processor hung — hard reseat needed')}</div>` : ''}
+            ${c.fault ? `<div class="mt-1.5 text-[10.5px] font-mono text-[#fca5a5]">Fault: ${c.fault === 'audio_delay' ? 'Audio sync buffer locked (+640ms delay)' : (c.fault === 'jitter' ? 'Thermal scaler/encoder lockup (frame drops)' : 'Application processor hung — hard reseat needed')}</div>` : ''}
           </div>
         `;
       }).join('')}
@@ -459,7 +526,7 @@ function renderCardFrameModal() {
 }
 
 /* ----------------------------------------------------------------------------
-   3. ROSS DASHBOARD / ULTRIX TOPOLOGY UI (HARDWIRED ETHERNET ENFORCED!)
+   3. ROSS DASHBOARD / ULTRIX TOPOLOGY UI (HARDWIRED RACK 1 ETHERNET ENFORCED!)
    ---------------------------------------------------------------------------- */
 function openRossDashboard() {
   openModal('modal-ross');
@@ -471,74 +538,23 @@ function restoreUltrixCrosspoint() {
   if (!ult) return;
   ult.crosspointError = false;
   ult.status = 'ok';
-  ult.lcdText = 'ULTRIX FR5 | SW ROUTE: PGM → ENC-1';
+  ult.lcdText = 'ULTRIX 1U | SW ROUTE: DOWNFLOW → SB 1–8';
   playSfx('beep_ok');
-  showToast('Ross Ultrix crosspoint restored: PGM → ENC-1 software route active!', 'ok');
+  showToast('Ross Ultrix crosspoint restored: Downflow → StreamBank 1–8 software route active!', 'ok');
   checkTicketProgress();
   renderRossModal();
   renderAll();
 }
 
-function renderRossModal() {
-  const body = document.getElementById('ross-body');
-  if (!body || !state.racks) return;
-
-  const hardwired = isHardwiredToRoss(state.racks);
-  const ult = findDevAny(state.racks, 'ultrix');
-  const ef = findDevAny(state.racks, 'enc_frame');
-  const physOv = hasPhysicalOverride(state.racks);
-
-  if (!hardwired) {
-    body.innerHTML = `
-      <div class="rounded-xl border border-[#ef4444] bg-[#7f1d1d]/25 p-4 text-center space-y-2.5">
-        <div class="text-sm font-extrabold text-[#f87171]">CONNECTION REFUSED — 10.88.4.10</div>
-        <p class="text-xs text-[var(--foreground)] leading-relaxed">
-          <strong>SOP Hardwired Ethernet Rule:</strong> Direct IP access to <strong>Ross DashBoard / Ultrix</strong> requires a hardwired Cat6A Ethernet connection between <code>ROSS-ULTRIX-01 (MGMT ETH)</code> and <code>SW-MGMT-01 (P1 ULTRIX)</code>. It cannot be accessed over Wi-Fi!
-        </p>
-        <button onclick="closeModal('modal-ross'); openPartsForCategory('Network & Control');" class="px-3.5 py-2 rounded-lg text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">
-          Get Blue Cat6A Ethernet in Parts
-        </button>
-      </div>
-    `;
-    return;
-  }
-
-  state.flags.rossOpened = true;
-  checkTicketProgress();
-
-  body.innerHTML = `
-    <div class="rounded-xl bg-[#14532d]/20 border border-[#22c55e]/50 px-3 py-2 text-xs flex items-center justify-between">
-      <span class="font-bold text-[#4ade80]">✓ Hardwired Ethernet Connected (10.88.4.10)</span>
-      <span class="font-mono text-[10.5px] text-[var(--muted-foreground)]">ULTRIX FR5</span>
-    </div>
-
-    <!-- Ultrix Routing Crosspoints -->
+function renderRossTopologyBlock(frameDev, badgeLabel) {
+  return `
     <div class="bg-[var(--background)] border border-[var(--border)] rounded-xl p-3 space-y-2">
-      <div class="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)]">Ultrix Software Routing Matrix</div>
-      ${physOv ? `
-        <div class="p-2 rounded-lg bg-[#78350f]/40 border border-[#f59e0b] text-xs text-[#fde68a]">
-          <strong>WARNING:</strong> Physical BNC patch cord detected on <code>PATCH-SDI-01</code>! Physical patches override Ultrix software routing until disconnected.
-        </div>
-      ` : ''}
-      <div class="flex items-center justify-between gap-2 text-xs p-2 rounded-lg bg-[var(--card)] border border-[var(--border)]">
-        <div>
-          <div class="font-mono font-bold">SRC: STUDIO-PGM → DST: ENC-1 IN</div>
-          <div class="text-[11px] ${ult.crosspointError ? 'text-[var(--error)] font-bold' : 'text-[var(--success)]'}">
-            ${ult.crosspointError ? '✕ UNROUTED (Black Output)' : '✓ Active Software Crosspoint'}
-          </div>
-        </div>
-        ${ult.crosspointError ? `<button onclick="restoreUltrixCrosspoint()" class="px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold shrink-0">Restore Route</button>` : ''}
-      </div>
-    </div>
-
-    <!-- openGear Slot Topology -->
-    <div class="bg-[var(--background)] border border-[var(--border)] rounded-xl p-3 space-y-2">
-      <div class="flex items-center justify-between">
-        <span class="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)]">openGear Frame Topology (OPENGEAR-ENC-01)</span>
-        <button onclick="closeModal('modal-ross'); openCardFrameModal();" class="text-[11px] font-bold text-[var(--primary)] underline">Open Frame →</button>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)] truncate">${escapeHtml(badgeLabel)}</span>
+        <button onclick="closeModal('modal-ross'); openCardFrameModal('${frameDev.id}');" class="text-[11px] font-bold text-[var(--primary)] underline shrink-0">Open Frame →</button>
       </div>
       <div class="space-y-1.5 text-xs">
-        ${ef.cards.filter(c => c.populated || c.blocked).map(c => {
+        ${frameDev.cards.filter(c => c.populated || c.blocked).map(c => {
           if (!c.populated) {
             return `<div class="p-2 rounded-lg bg-[#78350f]/30 border border-[#f59e0b] font-mono text-[11px] text-[#fde68a]">SLOT ${c.slot}: AIRFLOW GAP BLOCKED — Remove immediately!</div>`;
           }
@@ -558,6 +574,69 @@ function renderRossModal() {
   `;
 }
 
+function renderRossModal() {
+  const body = document.getElementById('ross-body');
+  if (!body || !state.racks) return;
+
+  const hardwired = isHardwiredToRoss(state.racks);
+  const ult = findDevAny(state.racks, 'ultrix');
+  const lvl = findDevAny(state.racks, 'lvl_frame');
+  const ef = findDevAny(state.racks, 'enc_frame');
+  const physOv = hasPhysicalOverride(state.racks);
+
+  if (!hardwired) {
+    body.innerHTML = `
+      <div class="rounded-xl border border-[#ef4444] bg-[#7f1d1d]/25 p-4 text-center space-y-2.5">
+        <div class="text-sm font-extrabold text-[#f87171]">CONNECTION REFUSED — 10.88.4.10</div>
+        <p class="text-xs text-[var(--foreground)] leading-relaxed">
+          <strong>SOP Hardwired Ethernet Rule:</strong> Direct IP access to <strong>Ross DashBoard / Ultrix</strong> requires an intact hardwired Cat6A Ethernet patch on <strong>Rack 1</strong> between <code>SW-CORE-01 (P1 R2-ULT)</code> ↔ <code>PATCH-NET-R2/R3 (R2 ULTRIX)</code> and up to <code>CORE-RTR-01 (RTR MGMT)</code>. It cannot be accessed over Wi-Fi!
+        </p>
+        <div class="flex flex-wrap justify-center gap-2">
+          <button onclick="closeModal('modal-ross'); setActiveRack('rack1');" class="px-3 py-2 rounded-lg text-xs font-bold bg-[var(--secondary)] text-[var(--foreground)] border border-[var(--border)]">
+            Jump to Rack 1
+          </button>
+          <button onclick="closeModal('modal-ross'); setActiveRack('rack1'); openPartsForCategory('Network & Control');" class="px-3 py-2 rounded-lg text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)]">
+            Get Blue Cat6A in Parts
+          </button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  state.flags.rossOpened = true;
+  checkTicketProgress();
+
+  body.innerHTML = `
+    <div class="rounded-xl bg-[#14532d]/20 border border-[#22c55e]/50 px-3 py-2 text-xs flex items-center justify-between">
+      <span class="font-bold text-[#4ade80]">✓ Hardwired Rack 1 Ethernet Connected (10.88.4.10)</span>
+      <span class="font-mono text-[10.5px] text-[var(--muted-foreground)]">ULTRIX 1U</span>
+    </div>
+
+    <!-- Ultrix Routing Crosspoints -->
+    <div class="bg-[var(--background)] border border-[var(--border)] rounded-xl p-3 space-y-2">
+      <div class="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)]">Ultrix Software Routing Matrix (U42 → Downflow U41–40)</div>
+      ${physOv ? `
+        <div class="p-2 rounded-lg bg-[#78350f]/40 border border-[#f59e0b] text-xs text-[#fde68a]">
+          <strong>WARNING:</strong> Physical BNC patch cord detected on <code>DOWNFLOW-PATCH-BAY (U41–40)</code>! Physical patches override Ultrix software routing until disconnected.
+        </div>
+      ` : ''}
+      <div class="flex items-center justify-between gap-2 text-xs p-2 rounded-lg bg-[var(--card)] border border-[var(--border)]">
+        <div>
+          <div class="font-mono font-bold">SRC: DOWNFLOW PGM → DST: SB 1–8 LVL / ENC</div>
+          <div class="text-[11px] ${ult.crosspointError ? 'text-[var(--error)] font-bold' : 'text-[var(--success)]'}">
+            ${ult.crosspointError ? '✕ UNROUTED (Black Output)' : '✓ Active Software Crosspoint'}
+          </div>
+        </div>
+        ${ult.crosspointError ? `<button onclick="restoreUltrixCrosspoint()" class="px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold shrink-0">Restore Route</button>` : ''}
+      </div>
+    </div>
+
+    ${renderRossTopologyBlock(lvl, '2U Level Processors (OPENGEAR-LVL-01 • U33–32)')}
+    ${renderRossTopologyBlock(ef, '2U Encoder Cards (OPENGEAR-ENC-01 • U31–30)')}
+  `;
+}
+
 /* ----------------------------------------------------------------------------
    4. BROADCAST SDI / ETHERNET SIGNAL SCOPE MODAL
    ---------------------------------------------------------------------------- */
@@ -572,10 +651,9 @@ function openSignalScopeModal(cab) {
   sub.textContent = `Testing ${cab.from.toUpperCase()} ↔ ${cab.to.toUpperCase()}`;
 
   let diagMsg = 'Continuity, eye-pattern & CRC checksums PASS. 0.0% packet/frame loss.';
-  if (cab.fault === 'packet_loss') diagMsg = 'FAIL — Severe CRC / Pair 3-6 impedance fault causing 14.8% RTMP packet loss! Disconnect and replace with verified Blue Cat6A.';
-  else if (cab.fault === 'open_cc') diagMsg = 'FAIL — Open conductor on Yellow iCap/CC line! AI Media "CC upstream" signal cannot reach Encoder. Replace with fresh Yellow Cat6A iCap.';
-  else if (cab.fault === 'override') diagMsg = 'NOTICE — Active physical 12G-SDI patch cord carrying SMPTE Color Bars, physically overriding Ross Ultrix software routing! Disconnect to restore Ultrix.';
-  else if (cab.fault === 'script_block') diagMsg = 'WARNING — Mimo diagnostic panel link active! Per SOP, Mimo panels disrupt Q-SYS automation scripts and must be disconnected immediately.';
+  if (cab.fault === 'packet_loss') diagMsg = 'FAIL — Severe CRC / Pair 3-6 impedance fault on Rack 1 Ethernet patch causing 14.8% RTMP packet loss! Disconnect and replace with verified Blue Cat6A.';
+  else if (cab.fault === 'override') diagMsg = 'NOTICE — Active physical 12G-SDI BNC patch cord on Rack 2 Downflow Patch Bay (U41–40), physically overriding Ross Ultrix software routing! Disconnect to restore normalled downflow.';
+  else if (cab.fault === 'script_block') diagMsg = 'WARNING — Mimo diagnostic panel link active on Rack 3 U41! Per SOP, Mimo panels disrupt Q-SYS automation scripts and must be disconnected immediately.';
 
   body.innerHTML = `
     <div class="rounded-xl border-2 p-3.5 space-y-2.5 bg-[#090d14] ${isFault ? 'border-[#ef4444]' : 'border-[#22c55e]'}">
@@ -590,7 +668,7 @@ function openSignalScopeModal(cab) {
         </div>
         <div class="bg-[#111827] border border-[#1e293b] rounded-lg p-2">
           <div class="text-[10px] text-[#94a3b8]">Packet / CRC Loss</div>
-          <div class="font-bold mt-0.5 ${cab.fault === 'packet_loss' ? 'text-[#f87171]' : 'text-[#4ade80]'}">${cab.fault === 'packet_loss' ? '14.8% LOSS' : (cab.fault === 'open_cc' ? '100% OPEN' : '0.0%')}</div>
+          <div class="font-bold mt-0.5 ${cab.fault === 'packet_loss' ? 'text-[#f87171]' : 'text-[#4ade80]'}">${cab.fault === 'packet_loss' ? '14.8% LOSS' : '0.0%'}</div>
         </div>
         <div class="bg-[#111827] border border-[#1e293b] rounded-lg p-2">
           <div class="text-[10px] text-[#94a3b8]">Velcro Dressed</div>

@@ -22,7 +22,8 @@ const state = {
   queueSearch: '',
 
   activeTicketId: 'AVS-101',
-  activeRack: 'rack3',  // 'rack2' | 'rack3'
+  activeRack: 'rack3',       // 'rack1' | 'rack2' | 'rack3'
+  activeCardFrameId: 'enc_frame', // 'lvl_frame' | 'enc_frame'
   racks: null,
   stream: createFreshStreamState(),
 
@@ -196,7 +197,7 @@ function loadSandbox() {
   closeTicketSheet(true);
   if (state.slaInterval) { clearInterval(state.slaInterval); state.slaInterval = null; }
   playSfx('click');
-  showToast('Free AVS Rack Room Sandbox loaded! Test Rack 2/3, Card Frame, Ross UI & YT Live freely.', 'info');
+  showToast('Free AVS Rack Room Sandbox loaded! Test Rack 1/2/3, 2U Card Frames, Ross UI & YT Live freely.', 'info');
   renderAll();
 }
 
@@ -342,34 +343,58 @@ function selectPart(partId) {
 }
 
 /* ============================================================================
-   3. PHYSICAL HARDWARE INTERACTIONS (BLACKMAGIC, AVS, Q-SYS, MIMO, SEQUENTIAL POWER)
+   3. PHYSICAL HARDWARE INTERACTIONS (CASTER SD/LOOP, SB CFMs, DASHBOARDS, MIMO, POWER)
    ============================================================================ */
 function updateFrameDerivedStatus() {
   if (!state.racks) return;
-  const ef = findDevAny(state.racks, 'enc_frame');
-  const aiCC = findDevAny(state.racks, 'aimedia_cc');
-  const r3 = state.racks.rack3;
-  const ccCab = r3.cables.find(c => (c.from === 'aimedia_cc:icap_eth' && c.to === 'aimedia_cc:cc_bus') || (c.to === 'aimedia_cc:icap_eth' && c.from === 'aimedia_cc:cc_bus'));
-  const ccOk = aiCC && aiCC.poweredOn && ccCab && !ccCab.fault;
-  if (aiCC) {
-    aiCC.ccUpstream = !!ccOk;
-    aiCC.status = !aiCC.poweredOn ? 'off' : (ccOk ? 'ok' : 'error');
-    aiCC.ports.forEach(p => { p.status = !aiCC.poweredOn ? 'empty' : (ccOk ? 'ok' : 'error'); });
-  }
-  if (ef) {
-    ef.cards.filter(c => c.populated).forEach(c => {
-      if (c.status === 'ok' && !c.extracted) c.ccUpstream = !!ccOk;
+
+  // Sync both 2U openGear frames on Rack 2 (Level Procs U33-32 & Encoders U31-30)
+  ['lvl_frame', 'enc_frame'].forEach(fid => {
+    const f = findDevAny(state.racks, fid);
+    if (!f) return;
+    f.cards.filter(c => c.populated).forEach(c => {
+      if (c.status === 'ok' && !c.extracted) c.ccUpstream = true;
     });
-    const anyBad = ef.cards.some(c => (c.populated && (c.status !== 'ok' || c.extracted || !c.iapReady || !c.twinYellow)) || (!c.populated && c.blocked));
-    ef.status = !ef.poweredOn ? 'off' : (anyBad || ef.doorOpen ? 'error' : 'ok');
-  }
+    const anyBad = f.cards.some(c =>
+      (c.populated && (c.status !== 'ok' || c.extracted || !c.iapReady || !c.twinYellow))
+      || (!c.populated && c.blocked)
+    );
+    f.status = !f.poweredOn ? 'off' : (anyBad || f.doorOpen ? 'error' : 'ok');
+  });
+
+  // Sync Rack 2 Downflow Patch Panel (U41 Video Out ↓ U40 Video In)
   const patch = findDevAny(state.racks, 'patch_sdi');
   if (patch) {
     const ov = hasPhysicalOverride(state.racks);
     patch.status = ov ? 'warn' : 'ok';
-    patch.ports.find(p => p.id === 'test_bars').status = ov ? 'warn' : 'empty';
-    patch.ports.find(p => p.id === 'enc1_in').status = ov ? 'warn' : 'ok';
+    patch.ports.forEach(p => {
+      const key = `patch_sdi:${p.id}`;
+      const cab = findCableForPort(state.racks.rack2, key);
+      p.status = cab ? 'warn' : 'ok';
+    });
   }
+
+  // Sync Rack 1 networking port statuses based on active cables
+  if (state.racks.rack1) {
+    ['r1_routers', 'r1_net_switch', 'r1_net_patch'].forEach(did => {
+      const d = findDevAny(state.racks, did);
+      if (!d) return;
+      d.ports.forEach(p => {
+        const cab = findCableForPort(state.racks.rack1, `${did}:${p.id}`);
+        if (!d.poweredOn && !d.passive) p.status = 'empty';
+        else if (!cab) p.status = 'empty';
+        else p.status = cab.fault ? 'warn' : 'ok';
+      });
+    });
+  }
+
+  // Sync Rack 3 Always-On SD Card Caster
+  const bm = findDevAny(state.racks, 'bm_box');
+  if (bm) {
+    bm.status = !bm.poweredOn ? 'off' : (!bm.sdCardInserted ? 'error' : (bm.loopMode ? 'ok' : 'warn'));
+  }
+
+  // Sync Rack 3 1U Dual CFMs & Dual Q-SYS Cores
   const cal = findDevAny(state.racks, 'cfm_audiocal');
   const echo = findDevAny(state.racks, 'cfm_echotest');
   const qsys = findDevAny(state.racks, 'qsys_cores');
@@ -384,27 +409,87 @@ function toggleBlackmagicLoop() {
   const bm = findDevAny(state.racks, 'bm_box');
   if (!bm || !bm.poweredOn) {
     playSfx('beep_err');
-    showToast('Blackmagic Always-On Box is powered OFF!', 'warn');
+    showToast('Rack 3 U42 Always-On Caster is powered OFF!', 'warn');
+    return;
+  }
+  if (!bm.sdCardInserted) {
+    playSfx('beep_err');
+    showToast('Insert the Always-On QA SDXC Card into Rack 3 U42 Caster first!', 'warn');
     return;
   }
   bm.loopMode = !bm.loopMode;
-  bm.status = bm.loopMode ? 'ok' : 'warn';
+  updateFrameDerivedStatus();
   playSfx(bm.loopMode ? 'beep_ok' : 'click');
-  showToast(bm.loopMode ? 'Blackmagic Loop Mode ACTIVE (small "1" icon displayed)! Always-On NASA feed looping.' : 'Switched to single-play mode (warning: stream will freeze after 1 cycle!).', bm.loopMode ? 'ok' : 'warn');
+  showToast(bm.loopMode ? 'Caster Loop Mode ACTIVE (small "1" icon displayed)! Always-On NASA feed looping.' : 'Switched to single-play mode (warning: stream will freeze after 1 cycle!).', bm.loopMode ? 'ok' : 'warn');
   checkTicketProgress();
   renderAll();
 }
 
-function rebootAvsNode(nodeId) {
-  const avs = findDevAny(state.racks, 'avs_cluster');
-  if (!avs || !avs.poweredOn) return;
-  const node = avs.nodes.find(n => n.id === nodeId);
+function handleCasterSdSlotClick() {
+  const bm = findDevAny(state.racks, 'bm_box');
+  if (!bm) return;
+
+  if (state.activePart === 'sd_card_qa') {
+    if (bm.sdCardInserted) {
+      showToast('Always-On QA SDXC Card is already seated in ALWAYS-ON-CASTER!', 'info');
+      clearActiveTool();
+      return;
+    }
+    bm.sdCardInserted = true;
+    updateFrameDerivedStatus();
+    playSfx('latch');
+    showToast('Inserted Always-On QA SDXC Card (NASA_QA_FEED.mov) into Rack 3 U42 Caster! Verify Loop "1" is active.', 'ok');
+    clearActiveTool();
+    checkTicketProgress();
+    renderAll();
+    return;
+  }
+
+  if (state.activeTool === 'unplug') {
+    if (!bm.sdCardInserted) {
+      showToast('SD Card slot on Rack 3 U42 Caster is already empty.', 'info');
+      return;
+    }
+    bm.sdCardInserted = false;
+    updateFrameDerivedStatus();
+    playSfx('latch');
+    showToast('Ejected SDXC Card from Rack 3 U42 Caster — Always-On feed now reports NO MEDIA.', 'warn');
+    checkTicketProgress();
+    renderAll();
+    return;
+  }
+
+  if (!bm.sdCardInserted) {
+    playSfx('click');
+    showToast('SD Card slot is empty! Pick "Always-On QA SDXC Card" in Parts, then tap the SD slot to insert.', 'info');
+    openPartsForCategory('Media & Playback');
+    return;
+  }
+
+  handleDeviceClick('bm_box');
+}
+
+function toggleCasterSdCard() {
+  const bm = findDevAny(state.racks, 'bm_box');
+  if (!bm) return;
+  bm.sdCardInserted = !bm.sdCardInserted;
+  updateFrameDerivedStatus();
+  playSfx(bm.sdCardInserted ? 'beep_ok' : 'latch');
+  showToast(bm.sdCardInserted ? 'Seated Always-On QA SDXC Card in Rack 3 U42 Caster.' : 'Ejected SDXC Card from Rack 3 U42 Caster.', bm.sdCardInserted ? 'ok' : 'warn');
+  checkTicketProgress();
+  renderAll();
+}
+
+function rebootRackNode(devId, nodeId) {
+  const dev = findDevAny(state.racks, devId);
+  if (!dev || !dev.poweredOn || !dev.nodes) return;
+  const node = dev.nodes.find(n => n.id === nodeId);
   if (!node) return;
   node.status = 'ok';
   node.crd = 'Online';
-  avs.status = avs.nodes.every(n => n.status === 'ok') ? 'ok' : 'warn';
+  dev.status = dev.nodes.every(n => n.status === 'ok') ? 'ok' : 'warn';
   playSfx('beep_ok');
-  showToast(`Physically rebooted ${node.name} at Rack 2 front panel! Solid green/blue LED & Chrome Remote Desktop active.`, 'ok');
+  showToast(`Physically rebooted ${node.name} on ${dev.hostname} (${dev.uLabel})! Solid LED & Online status restored.`, 'ok');
   checkTicketProgress();
   renderAll();
 }
@@ -430,12 +515,12 @@ function triggerQsysCoreBReset() {
   if (!qsys || !qsys.poweredOn) return;
   if (!echo.mimoAttached) {
     playSfx('beep_err');
-    showToast('Attach a Mimo Diagnostic Panel to CFM-ECHOTEST first for localized troubleshooting (then disconnect it immediately after!).', 'warn');
+    showToast('Attach a Mimo Diagnostic Panel to ECHO TEST CFM (Rack 3 U41 Left) first for localized troubleshooting (then disconnect it immediately after!).', 'warn');
     return;
   }
   qsys.aliasingFault = false;
   playSfx('beep_ok');
-  showToast('Q-SYS Core B aliasing script reset! NOW disconnect the Mimo Panel from CFM-ECHOTEST immediately per SOP!', 'ok');
+  showToast('Q-SYS Core B aliasing script reset! NOW disconnect the Mimo Panel from ECHO TEST CFM immediately per SOP!', 'ok');
   updateFrameDerivedStatus();
   checkTicketProgress();
   renderAll();
@@ -446,9 +531,13 @@ function handleUnitPowerToggle(devId) {
   const rack = getActiveRackObj();
   const dev = rack.devices.find(d => d.id === devId);
   if (!dev) return;
+  if (dev.passive || dev.trainingExcluded) {
+    showToast(`${dev.hostname} is passive / excluded from power sequencing drills.`, 'info');
+    return;
+  }
 
   const pdu = rack.devices.find(d => d.type === 'pdu');
-  const nonPduUnits = rack.devices.filter(d => d.type !== 'pdu' && d.type !== 'patch_sdi');
+  const nonPduUnits = rack.devices.filter(d => d.type !== 'pdu' && !d.passive && !d.trainingExcluded);
 
   // POWERING OFF (Top → Bottom, PDU Last)
   if (dev.poweredOn) {
@@ -457,7 +546,7 @@ function handleUnitPowerToggle(devId) {
       if (stillOn.length > 0) {
         state.safetyPenalties += 10;
         playSfx('beep_err');
-        showToast(`SURGE VIOLATION (-10 Safety)! Power OFF hardware Top → Bottom BEFORE shutting off ${dev.hostname}! (${stillOn[0].hostname} is still ON)`, 'err');
+        showToast(`SURGE VIOLATION (-10 Safety)! Power OFF active hardware Top → Bottom BEFORE shutting off ${dev.hostname}! (${stillOn[0].hostname} is still ON)`, 'err');
         renderAll();
         return;
       }
@@ -486,7 +575,7 @@ function handleUnitPowerToggle(devId) {
       dev.status = 'ok';
       state.flags.pduUpFirstOk = true;
       playSfx('beep_ok');
-      showToast(`${dev.hostname} energized FIRST (20A rail stable)! Now power units ON Bottom → Top.`, 'ok');
+      showToast(`${dev.hostname} energized FIRST (20A rail stable)! Now power active units ON Bottom → Top.`, 'ok');
     } else {
       if (pdu && !pdu.poweredOn) {
         playSfx('beep_err');
@@ -520,7 +609,18 @@ function handleDeviceClick(devId, evt) {
   const dev = findDevAny(state.racks, devId);
   if (!dev) return;
 
+  if (state.activePart === 'sd_card_qa' && devId === 'bm_box') {
+    handleCasterSdSlotClick();
+    return;
+  }
+
   if (state.activeTool === 'power') {
+    if (dev.passive || dev.trainingExcluded) {
+      showToast(dev.type === 'aimedia_slot'
+        ? 'AI Media Captions (U37–U34) are visible for rack layout reference only — excluded from training.'
+        : `${dev.hostname} is a passive patch bay and has no power switch.`, 'info');
+      return;
+    }
     handleUnitPowerToggle(devId);
     return;
   }
@@ -551,11 +651,18 @@ function handlePortClick(devId, portId, evt) {
     return;
   }
 
-  // Tool: Mimo Panel attach (1-tap part directly onto MIMO PORT!)
+  // Part: Always-On SD Card tapped on a port instead of the SD slot
+  if (state.activePart === 'sd_card_qa') {
+    playSfx('beep_err');
+    showToast('Tap the SD CARD SLOT on Rack 3 U42 ALWAYS-ON-CASTER to insert the Always-On QA SDXC Card.', 'warn');
+    return;
+  }
+
+  // Part: Mimo Panel attach (1-tap part directly onto MIMO PORT!)
   if (state.activePart === 'mimo_panel') {
     if (port.kind !== 'mimo') {
       playSfx('beep_err');
-      showToast('Mimo Diagnostic Panels only plug into MIMO PORT on AudioCal or Echo Test CFMs (Rack 3).', 'warn');
+      showToast('Mimo Diagnostic Panels only plug into MIMO on Echo Test CFM or Audio Cal CFM (Rack 3 U41).', 'warn');
       return;
     }
     if (dev.mimoAttached) {
@@ -593,7 +700,7 @@ function handlePortClick(devId, portId, evt) {
     if (!part) return;
     if (port.kind === 'mimo') {
       playSfx('beep_err');
-      showToast('Use Mimo Diagnostic Panel (not a patch cord) on MIMO PORT.', 'warn');
+      showToast('Use Mimo Diagnostic Panel (not a patch cord) on MIMO port.', 'warn');
       return;
     }
     if (existingCab) {
@@ -605,7 +712,7 @@ function handlePortClick(devId, portId, evt) {
     if (!state.pendingCableStart) {
       state.pendingCableStart = key;
       playSfx('click');
-      showToast(`Wire start: ${dev.hostname} ${port.label}. Now tap the destination port!`, 'info');
+      showToast(`Wire start: ${dev.hostname} ${port.fullLabel || port.label}. Now tap the destination port!`, 'info');
       renderAll();
       return;
     }
@@ -629,21 +736,21 @@ function handlePortClick(devId, portId, evt) {
     if (!portA || !portB) return;
 
     // Validate cable media matches port kind
-    if (part.media === 'eth_cc' && (portA.kind !== 'eth_cc' || portB.kind !== 'eth_cc')) {
-      playSfx('beep_err');
-      showToast('Yellow Cat6A iCap / CC cables are dedicated for Rack 3 AI Media Closed Captions ports.', 'warn');
-      renderAll();
-      return;
-    }
     if (part.media === 'eth' && (portA.kind !== 'eth' || portB.kind !== 'eth')) {
       playSfx('beep_err');
-      showToast('Blue Cat6A Ethernet connects Ethernet ports (Ultrix MGMT ETH, Encoder RTMP ETH, Management Switch).', 'warn');
+      showToast('Blue Cat6A Ethernet connects Ethernet ports on Rack 1 (CORE-RTR, SW-CORE-01, PATCH-NET-R2/R3).', 'warn');
       renderAll();
       return;
     }
     if (part.media === 'sdi' && (portA.kind !== 'sdi' || portB.kind !== 'sdi')) {
       playSfx('beep_err');
       showToast('12G-SDI BNC patch cords only connect SDI video ports.', 'warn');
+      renderAll();
+      return;
+    }
+    if (part.media === 'audio' && (portA.kind !== 'audio' || portB.kind !== 'audio')) {
+      playSfx('beep_err');
+      showToast('Green AES/XLR Audio cords only connect Q-SYS / CFM audio ports.', 'warn');
       renderAll();
       return;
     }
@@ -677,7 +784,7 @@ function handlePortClick(devId, portId, evt) {
   // Default Inspect mode: inspect device + port
   state.selectedDeviceId = devId;
   state.selectedCableId = null;
-  state.selectedPortInfo = { devId, portId, label: port.label, kind: port.kind, status: port.status };
+  state.selectedPortInfo = { devId, portId, label: port.fullLabel || port.label, kind: port.kind, status: port.status };
   state.rightTab = 'inspect';
   playSfx('click');
   renderAll();
@@ -910,7 +1017,7 @@ function renderMobileSopBar() {
   if (state.appMode === 'sandbox') {
     bar.innerHTML = `
       <div class="bg-[var(--card)]/95 backdrop-blur-md border border-[var(--border)] rounded-xl px-3 py-2 shadow-md flex items-center justify-between gap-2">
-        <div class="text-xs font-bold text-[var(--foreground)] truncate">AVS Rack Room Sandbox (Rack 2 &amp; Rack 3)</div>
+        <div class="text-xs font-bold text-[var(--foreground)] truncate">AVS Rack Room Sandbox (Rack 1, 2 &amp; 3)</div>
         <button onclick="loadSandbox()" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] shrink-0">Reset</button>
       </div>
     `;
@@ -975,7 +1082,7 @@ function renderQueueListHtml() {
           </div>
           ${done
             ? `<span class="text-[10.5px] font-bold text-[var(--success)] tnum">✓ ${done.grade} (${done.score}%)</span>`
-            : `<span class="text-[10.5px] font-mono text-[var(--muted-foreground)]">${t.defaultRack === 'rack3' ? 'Rack 3' : 'Rack 2'}</span>`}
+            : `<span class="text-[10.5px] font-mono text-[var(--muted-foreground)]">${getRackShortLabel(t.defaultRack)}</span>`}
         </div>
         <div class="text-xs font-semibold mt-1 leading-snug">${escapeHtml(t.title)}</div>
       </button>
@@ -1009,7 +1116,7 @@ function renderLeftPane() {
         <div class="p-3 rounded-xl bg-[var(--background)] border border-[var(--border)] space-y-2">
           <div class="text-sm font-bold">Free AVS Rack Room Sandbox</div>
           <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">
-            Practice every Rack Room SOP procedure freely across Rack 2 &amp; Rack 3: Blackmagic Loop "1", Mimo Panel rules, openGear card reseating, Ross DashBoard, sequential PDU power order, visual Panduit cabling, and YouTube Live monitoring.
+            Practice every Rack Room SOP procedure freely across Rack 1, Rack 2 &amp; Rack 3: core switch/router patching, Downflow BNC patch bay, StreamBank 1–8 CFMs, 2U Level Procs &amp; Encoders, CFM Dashboards 1–3, SD Card Caster, 1U Echo/AudioCal CFMs, Q-SYS Cores, and sequential PDU power order.
           </p>
           <div class="flex gap-2 pt-1">
             <button onclick="loadSandbox(); closeTicketSheet();" class="flex-1 py-2 rounded-lg text-xs font-bold bg-[var(--secondary)] border border-[var(--border)]">Reset Sandbox</button>
@@ -1035,7 +1142,7 @@ function renderLeftPane() {
             <button onclick="state.queueLevelFilter='${lv.id}'; renderLeftPane();" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${state.queueLevelFilter === lv.id ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-[var(--primary)]' : 'bg-[var(--background)] border-[var(--border)] text-[var(--muted-foreground)]'}">${lv.lbl}</button>
           `).join('')}
         </div>
-        <input id="queue-search-input" type="text" value="${escapeHtml(state.queueSearch || '')}" oninput="state.queueSearch=this.value; renderQueueListOnly();" placeholder="Search tickets (Blackmagic, Mimo, Delay, RTMP)..." class="w-full px-3 py-2 rounded-lg text-xs bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--primary)]" />
+        <input id="queue-search-input" type="text" value="${escapeHtml(state.queueSearch || '')}" oninput="state.queueSearch=this.value; renderQueueListOnly();" placeholder="Search tickets (Rack 1, Caster, SD Card, Mimo, Delay)..." class="w-full px-3 py-2 rounded-lg text-xs bg-[var(--background)] border border-[var(--border)] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] focus:outline-none focus:border-[var(--primary)]" />
         <div id="queue-ticket-list" class="space-y-2">${renderQueueListHtml()}</div>
       </div>
     `;
@@ -1107,25 +1214,26 @@ function renderRackChromeAndTelemetry() {
   const rack = getActiveRackObj();
   if (!rack) return;
   const yt = computeYoutubeState(state);
-  const ef = findDevAny(state.racks, 'enc_frame');
+  const openDoorDev = getAnyOpenDoorFrame(state.racks);
 
-  // Door Alarm Banner
+  // Door Alarm Banner (triggers if EITHER 2U Level Procs OR 2U Encoders door is open!)
   const alarmEl = document.getElementById('rack-alarm-banner');
-  if (alarmEl) alarmEl.classList.toggle('hidden', !(ef && ef.doorOpen));
+  const alarmSub = document.getElementById('rack-alarm-sub');
+  if (alarmEl) alarmEl.classList.toggle('hidden', !openDoorDev);
+  if (alarmSub && openDoorDev) {
+    alarmSub.textContent = `${openDoorDev.hostname} (${openDoorDev.uLabel}) door open on Rack 2 — close immediately!`;
+  }
 
   document.getElementById('rack-env-title').textContent = rack.name;
   document.getElementById('rack-side-badge').textContent = rack.subtitle;
 
-  const bR2 = document.getElementById('btn-rack-2');
-  const bR3 = document.getElementById('btn-rack-3');
-  if (bR2 && bR3) {
-    bR2.className = state.activeRack === 'rack2'
+  ['rack1', 'rack2', 'rack3'].forEach((rid, idx) => {
+    const btn = document.getElementById(`btn-rack-${idx + 1}`);
+    if (!btn) return;
+    btn.className = state.activeRack === rid
       ? 'px-2 py-1 rounded-md text-[11px] font-bold bg-[var(--primary)] text-[var(--primary-foreground)]'
       : 'px-2 py-1 rounded-md text-[11px] font-semibold text-[var(--muted-foreground)]';
-    bR3.className = state.activeRack === 'rack3'
-      ? 'px-2 py-1 rounded-md text-[11px] font-bold bg-[var(--primary)] text-[var(--primary-foreground)]'
-      : 'px-2 py-1 rounded-md text-[11px] font-semibold text-[var(--muted-foreground)]';
-  }
+  });
 
   // YT Live Button Live Health Dot
   const ytBtn = document.getElementById('btn-open-yt');
@@ -1323,8 +1431,8 @@ function renderToolboxPopup() {
 
   // PARTS
   if (state.rightTab === 'parts') {
-    if (tipEl) tipEl.textContent = 'Pick a cable or Mimo diagnostic panel, then tap ports on the rack.';
-    const groups = ['all', 'Broadcast Cables', 'Network & Control', 'Diagnostic Gear'];
+    if (tipEl) tipEl.textContent = 'Pick a cable, Mimo panel, or Always-On SD card, then tap the target slot/port on the rack.';
+    const groups = ['all', 'Broadcast Cables', 'Network & Control', 'Diagnostic Gear', 'Media & Playback'];
     body.innerHTML = `
       <div class="space-y-3">
         <div class="flex flex-wrap gap-1.5">
@@ -1381,13 +1489,20 @@ function renderToolboxPopup() {
     body.innerHTML = `
       <div class="p-4 rounded-xl bg-[var(--background)] border border-[var(--border)] text-center space-y-2.5">
         <div class="text-sm font-bold">AVS Component Inspector</div>
-        <p class="text-xs text-[var(--muted-foreground)]">Tap any device, port, or wire in Rack 2 or Rack 3 to inspect live telemetry, open the Card Frame or Ross DashBoard, or check its SOP rules.</p>
+        <p class="text-xs text-[var(--muted-foreground)]">Tap any device, port, or wire in Rack 1, Rack 2, or Rack 3 to inspect live telemetry, open the 2U Card Frames or Ross DashBoard, or check its SOP rules.</p>
       </div>
     `;
     return;
   }
 
   const man = FIELD_MANUAL.find(m => m.id === dev.manualId);
+  const badgeText = dev.trainingExcluded
+    ? 'REF ONLY'
+    : (dev.passive ? 'PASSIVE' : (dev.poweredOn ? 'POWER ON' : 'OFF'));
+  const badgeCls = dev.trainingExcluded || dev.passive
+    ? 'bg-[var(--secondary)] text-[var(--muted-foreground)] border border-[var(--border)]'
+    : (dev.poweredOn ? 'bg-[var(--success)]/15 text-[var(--success)]' : 'bg-[var(--error)] text-white');
+
   body.innerHTML = `
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
@@ -1395,12 +1510,23 @@ function renderToolboxPopup() {
           <div class="font-mono text-xs font-bold text-[var(--primary)]">${dev.uLabel} • ${escapeHtml(dev.hostname)}</div>
           <div class="text-sm font-bold mt-0.5">${escapeHtml(dev.model)}</div>
         </div>
-        <span class="px-2 py-0.5 rounded text-xs font-bold ${dev.poweredOn ? 'bg-[var(--success)]/15 text-[var(--success)]' : 'bg-[var(--error)] text-white'}">${dev.poweredOn ? 'POWER ON' : 'OFF'}</span>
+        <span class="px-2 py-0.5 rounded text-xs font-bold shrink-0 ${badgeCls}">${badgeText}</span>
       </div>
+      ${dev.trainingExcluded ? `
+        <div class="p-2.5 rounded-xl bg-[var(--secondary)]/60 border border-[var(--border)] text-xs text-[var(--muted-foreground)]">
+          ${dev.type === 'aimedia_slot'
+            ? '<strong>Visible Reference Only:</strong> AI Media Caption Slots (Rack 2 U37–U34) are shown for accurate physical rack layout and are excluded from AVS training tickets.'
+            : '<strong>Passive Structured Patch Field:</strong> This ~100-patch bay (Rack 1 U36–U26) displays the alternating purple &amp; black facility wiring and is non-interactive during training.'}
+        </div>
+      ` : ''}
       <div class="flex flex-wrap gap-2">
-        ${dev.type === 'enc_frame' ? `<button onclick="openCardFrameModal()" class="flex-1 py-2 px-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold">Open Card Frame Workbench</button>` : ''}
+        ${dev.type === 'lvl_frame' ? `<button onclick="openCardFrameModal('lvl_frame')" class="flex-1 py-2 px-3 rounded-lg bg-[#7e22ce] text-white text-xs font-bold">Open 2U Level Procs Frame</button>` : ''}
+        ${dev.type === 'enc_frame' ? `<button onclick="openCardFrameModal('enc_frame')" class="flex-1 py-2 px-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold">Open 2U Encoder Frame</button>` : ''}
         ${dev.type === 'ultrix' ? `<button onclick="openRossDashboard()" class="flex-1 py-2 px-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold">Open Ross DashBoard UI</button>` : ''}
-        ${dev.type === 'blackmagic' ? `<button onclick="toggleBlackmagicLoop(); renderToolboxPopup();" class="flex-1 py-2 px-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold">Cycle Play / Loop "1" Mode</button>` : ''}
+        ${dev.type === 'blackmagic' ? `
+          <button onclick="toggleBlackmagicLoop(); renderToolboxPopup();" class="flex-1 py-2 px-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-bold">Cycle Loop "1"</button>
+          <button onclick="toggleCasterSdCard(); renderToolboxPopup();" class="flex-1 py-2 px-3 rounded-lg bg-[var(--secondary)] border border-[var(--border)] text-xs font-bold">${dev.sdCardInserted ? 'Eject SD Card' : 'Insert SD Card'}</button>
+        ` : ''}
         <button onclick="openYoutubeModal()" class="flex-1 py-2 px-3 rounded-lg bg-[#dc2626] text-white text-xs font-bold">Open YT Live Monitor</button>
       </div>
       ${man ? `

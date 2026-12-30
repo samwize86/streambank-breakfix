@@ -340,8 +340,8 @@
     </div>
   </header>
 
-  <!-- TOP FLOATING TOAST NOTIFICATIONS -->
-  <div id="toast-container" class="fixed top-14 left-2.5 right-2.5 z-[60] max-w-xl mx-auto flex flex-col gap-1.5 pointer-events-none"></div>
+  <!-- FLOATING TOAST NOTIFICATIONS (ABOVE BOTTOM DOCK SO MODAL HEADERS STAY CLEAR) -->
+  <div id="toast-container" class="fixed bottom-[70px] left-2.5 right-2.5 z-[60] max-w-xl mx-auto flex flex-col gap-1.5 pointer-events-none"></div>
 
   <!-- MAIN PORTRAIT WORKSPACE (Operations & Sandbox) -->
   <main id="view-workspace" class="flex-1 w-full max-w-xl mx-auto px-2.5 pt-2.5 pb-24 space-y-2.5">
@@ -349,11 +349,11 @@
     <!-- STICKY MINI ACTIVE-TICKET / SOP STRIP -->
     <div id="mobile-sop-bar" class="sticky top-[50px] z-20"></div>
 
-    <!-- REAR RACK WALL DOOR ALARM BANNER (visible whenever Encoder Frame door is open!) -->
+    <!-- REAR RACK WALL DOOR ALARM BANNER (visible whenever a 2U Card Frame door is open!) -->
     <div id="rack-alarm-banner" class="hidden alarm-pulse border border-[#fca5a5] rounded-xl px-3 py-2 text-white flex items-center justify-between gap-2 shadow-lg">
       <div class="min-w-0">
         <div class="text-xs font-extrabold tracking-tight">REAR WALL DOOR / THERMAL ALARM!</div>
-        <div class="text-[11px] opacity-90 truncate">Encoder Frame door open on Rack 2 — close immediately!</div>
+        <div id="rack-alarm-sub" class="text-[11px] opacity-90 truncate">2U Card Frame door open on Rack 2 — close immediately!</div>
       </div>
       <button onclick="openCardFrameModal()" class="px-2.5 py-1.5 rounded-lg bg-white text-[#991b1b] text-[11px] font-extrabold shrink-0">Close Door</button>
     </div>
@@ -364,12 +364,13 @@
       <!-- Rack Switcher + YouTube Live Monitor Button -->
       <div class="px-3 py-2 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 bg-[var(--card)]">
         <div class="min-w-0">
-          <div id="rack-env-title" class="text-xs font-bold truncate">RACK 2 • AVS Control &amp; Encoders</div>
-          <div id="rack-side-badge" class="text-[11px] text-[var(--muted-foreground)] font-medium">Front • Patch, Ultrix &amp; Encoders</div>
+          <div id="rack-env-title" class="text-xs font-bold truncate">RACK 2 • Ultrix, StreamBank 1–8 &amp; Encoders</div>
+          <div id="rack-side-badge" class="text-[11px] text-[var(--muted-foreground)] font-medium">Ultrix, Downflow Bay, SB 1–8 CFMs, Level Procs, ENC &amp; Dashboards</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <!-- Rack 2 / Rack 3 Switch -->
+          <!-- Rack 1 / Rack 2 / Rack 3 Switch -->
           <div class="flex items-center bg-[var(--background)] p-0.5 rounded-lg border border-[var(--border)]">
+            <button id="btn-rack-1" onclick="setActiveRack('rack1')" class="px-2 py-1 rounded-md text-[11px] font-bold transition-colors">Rack 1</button>
             <button id="btn-rack-2" onclick="setActiveRack('rack2')" class="px-2 py-1 rounded-md text-[11px] font-bold transition-colors">Rack 2</button>
             <button id="btn-rack-3" onclick="setActiveRack('rack3')" class="px-2 py-1 rounded-md text-[11px] font-bold transition-colors">Rack 3</button>
           </div>
@@ -518,14 +519,14 @@
     </div>
   </div>
 
-  <!-- BOTTOM SHEET: OPENGEAR ENCODER / LEVEL PROC CARD FRAME WORKBENCH -->
-  <div id="modal-cardframe" role="dialog" aria-modal="true" aria-label="Encoder Card Frame Workbench" onclick="if (event.target === this) closeModal('modal-cardframe')" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4" style="background: var(--overlay-bg); backdrop-filter: blur(2px);">
+  <!-- BOTTOM SHEET: OPENGEAR 2U LEVEL PROCS / ENCODER CARD FRAME WORKBENCH -->
+  <div id="modal-cardframe" role="dialog" aria-modal="true" aria-label="2U Card Frame Workbench" onclick="if (event.target === this) closeModal('modal-cardframe')" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4" style="background: var(--overlay-bg); backdrop-filter: blur(2px);">
     <div class="sheet-anim bg-[var(--card)] border-t sm:border border-[var(--border)] rounded-t-2xl sm:rounded-2xl max-w-xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl">
       <div class="pt-2 pb-1 flex justify-center sm:hidden"><div class="w-10 h-1 rounded-full bg-[var(--border)]"></div></div>
       <div class="px-3.5 py-2.5 border-b border-[var(--border)] flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <h3 id="cf-title" class="text-xs sm:text-sm font-bold truncate">OPENGEAR-ENC-01 • Card Frame</h3>
-          <p class="text-[11px] text-[var(--muted-foreground)] truncate">Slots 1/3/5/7 Active • Close door after reseat</p>
+          <h3 id="cf-title" class="text-xs sm:text-sm font-bold truncate">OPENGEAR-ENC-01 • 2U Card Frame</h3>
+          <p class="text-[11px] text-[var(--muted-foreground)] truncate">2U Level Procs &amp; 2U Encoders • Slots 1/3/5/7 Active • Close door after reseat</p>
         </div>
         <button onclick="closeModal('modal-cardframe')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] shrink-0">Close</button>
       </div>
@@ -540,7 +541,7 @@
       <div class="px-3.5 py-2.5 border-b border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-2">
         <div class="min-w-0">
           <h3 class="text-xs sm:text-sm font-bold truncate">Ross DashBoard • Ultrix &amp; Card Topology</h3>
-          <p class="text-[11px] text-[var(--muted-foreground)] truncate">Hardwired Ethernet Direct IP • 10.88.4.10</p>
+          <p class="text-[11px] text-[var(--muted-foreground)] truncate">Hardwired Rack 1 Ethernet Direct IP • 10.88.4.10</p>
         </div>
         <button onclick="closeModal('modal-ross')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] shrink-0">Close</button>
       </div>
@@ -584,18 +585,21 @@
       <div>
         <h2 class="text-sm font-bold">StreamBank AVS Rack Room SOP Reference</h2>
         <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
-          Hardware rules, LED states, card reseat timing, sequential PDU order, and livestream diagnostics from your Rack Room SOP.
+          Hardware rules across Rack 1, Rack 2, and Rack 3: core networking, downflow patching, 2U Level Procs &amp; Encoders, SD Card Caster, and sequential PDU power order.
         </p>
       </div>
       <div class="flex flex-col gap-2">
-        <input id="manual-search" type="text" oninput="renderManual()" placeholder="Search Blackmagic, Q-SYS, Ultrix, Mimo, IAP..." class="bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs w-full" />
+        <input id="manual-search" type="text" oninput="renderManual()" placeholder="Search Rack 1, Ultrix, Downflow, Caster, Q-SYS, Mimo..." class="bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)] rounded-lg px-3 py-2 text-xs w-full" />
         <select id="manual-category" onchange="renderManual()" class="bg-[var(--background)] text-[var(--foreground)] border border-[var(--border)] rounded-lg px-2.5 py-2 text-xs w-full">
           <option value="all">All SOP Areas</option>
-          <option value="Always-On & Captions">Always-On &amp; Captions</option>
-          <option value="AudioCal & Q-SYS">AudioCal &amp; Q-SYS</option>
-          <option value="AVS, Patch & Ultrix">AVS, Patch &amp; Ultrix</option>
-          <option value="Encoders & Card Frame">Encoders &amp; Card Frame</option>
+          <option value="Rack 1 Network & Patching">Rack 1 Network &amp; Patching</option>
+          <option value="Ultrix & Downflow Patch">Ultrix &amp; Downflow Patch</option>
+          <option value="StreamBank CFMs & Dashboards">StreamBank CFMs &amp; Dashboards</option>
+          <option value="Level Procs & Encoders">Level Procs &amp; Encoders</option>
+          <option value="Rack 3 Caster & Q-SYS">Rack 3 Caster &amp; Q-SYS</option>
           <option value="Power & Cabling">Power &amp; Cabling</option>
+          <option value="YouTube Live Diagnostics">YouTube Live Diagnostics</option>
+          <option value="Reference Hardware (Non-Training)">Reference Hardware (Non-Training)</option>
         </select>
       </div>
     </div>
